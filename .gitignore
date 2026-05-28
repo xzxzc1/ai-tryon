@@ -1,0 +1,28 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual env
+venv/
+.venv/
+
+# Environment
+.env
+*.env.local
+
+# Uploads & generated data
+uploads/*
+results/*
+data/tryon.db
+data/tryon.db-shm
+data/tryon.db-wal
+data/scenes/*.png
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

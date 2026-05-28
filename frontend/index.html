@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>AI试衣间 - 在线虚拟试穿体验</title>
+<meta name="description" content="AI试衣间，在线虚拟试穿平台。支持淘宝、抖音、拼多多、京东链接一键试衣，AI尺码分析，每日时尚搭配推荐，虚拟场景拍照，时尚社区分享穿搭。">
+<meta name="keywords" content="AI试衣,虚拟试穿,在线试衣,网购试衣,AI穿搭,时尚搭配,尺码推荐">
+<meta property="og:title" content="AI试衣间 - 在线虚拟试穿体验">
+<meta property="og:description" content="上传照片生成AI形象，粘贴电商链接一键试穿，AI帮你分析尺码是否合身。每日推荐时尚搭配，支持多场景背景切换。">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="AI试衣间 - 在线虚拟试穿体验">
+<meta name="twitter:description" content="AI虚拟试穿，支持淘宝/抖音/拼多多链接，尺码分析，每日搭配推荐">
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👗</text></svg>">
+</head>
+<body>
+
+<!-- ════════ LOGIN SCREEN ════════ -->
+<div id="loginScreen" class="screen login-screen">
+  <div class="login-card">
+    <div class="login-logo">✨</div>
+    <h1 class="login-title">AI试衣间</h1>
+    <p class="login-sub">虚拟试穿 · 时尚搭配 · 社区分享</p>
+    <div class="login-tabs">
+      <button class="login-tab active" data-tab="login">登录</button>
+      <button class="login-tab" data-tab="register">注册</button>
+    </div>
+    <form id="loginForm" class="login-form">
+      <input type="text" id="loginUser" placeholder="用户名" required>
+      <input type="password" id="loginPass" placeholder="密码" required>
+      <button type="submit" class="btn-primary full" id="loginBtn">登 录</button>
+    </form>
+    <form id="registerForm" class="login-form" style="display:none">
+      <input type="text" id="regUser" placeholder="用户名 (至少2位)" required minlength="2">
+      <input type="password" id="regPass" placeholder="密码 (至少4位)" required minlength="4">
+      <button type="submit" class="btn-primary full" id="regBtn">注 册</button>
+    </form>
+    <p class="login-error" id="loginError"></p>
+  </div>
+</div>
+
+<!-- ════════ MAIN APP ════════ -->
+<div id="mainApp" class="screen main-app" style="display:none">
+
+  <!-- Tab Content -->
+  <div class="tab-content" id="tabContent"></div>
+
+  <!-- Bottom Tab Bar -->
+  <nav class="tab-bar">
+    <button class="tab-btn active" data-tab="tryon">
+      <span class="tab-icon">👗</span><span class="tab-label">试衣</span>
+    </button>
+    <button class="tab-btn" data-tab="avatar">
+      <span class="tab-icon">👤</span><span class="tab-label">形象</span>
+    </button>
+    <button class="tab-btn" data-tab="recommend">
+      <span class="tab-icon">🎯</span><span class="tab-label">推荐</span>
+    </button>
+    <button class="tab-btn" data-tab="scene">
+      <span class="tab-icon">🏞</span><span class="tab-label">场景</span>
+    </button>
+    <button class="tab-btn" data-tab="feed">
+      <span class="tab-icon">🏠</span><span class="tab-label">社区</span>
+    </button>
+  </nav>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
