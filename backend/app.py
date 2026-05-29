@@ -1,6 +1,6 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """AI试衣间 - 完整后端 v2.0"""
-import os, io, json, uuid, time, hashlib, sqlite3, threading, random
+import os, io, json, uuid, time, hashlib, threading, random
 from pathlib import Path
 from datetime import datetime, timedelta
 from functools import wraps
@@ -101,7 +101,7 @@ def require_auth(f):
             return jsonify({"error": "请先登录"}), 401
         db = get_db()
         s = db.execute(
-            "SELECT user_id FROM user_sessions WHERE token=? AND expires_at > datetime('now','localtime')",
+            "SELECT user_id FROM user_sessions WHERE token=%s AND expires_at > NOW()",
             (tok,),
         ).fetchone()
         if not s:
@@ -115,7 +115,7 @@ def _make_session(uid):
     tok = uuid.uuid4().hex
     exp = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
     db.execute(
-        "INSERT OR REPLACE INTO user_sessions (token, user_id, expires_at) VALUES (?,?,?)",
+        "INSERT INTO user_sessions (token, user_id, expires_at) VALUES (%s,%s,%s) ON CONFLICT (token) DO UPDATE SET user_id=EXCLUDED.user_id, expires_at=EXCLUDED.expires_at",
         (tok, uid, exp),
     )
     db.commit()
@@ -129,11 +129,11 @@ def auth_register():
     if len(un) < 2 or len(pw) < 4:
         return jsonify({"error": "用户名至少2位，密码至少4位"}), 400
     db = get_db()
-    if db.execute("SELECT id FROM users WHERE username=?", (un,)).fetchone():
+    if db.execute("SELECT id FROM users WHERE username=%s", (un,)).fetchone():
         return jsonify({"error": "用户名已存在"}), 409
     uid = gid()
     db.execute(
-        "INSERT INTO users (id, username, password_hash, nickname) VALUES (?,?,?,?)",
+        "INSERT INTO users (id, username, password_hash, nickname) VALUES (%s,%s,%s,%s)",
         (uid, un, hpw(pw), un),
     )
     db.commit()
@@ -146,7 +146,7 @@ def auth_login():
     pw = (d.get("password", "")).strip()
     db = get_db()
     u = db.execute(
-        "SELECT * FROM users WHERE username=? AND password_hash=?",
+        "SELECT * FROM users WHERE username=%s AND password_hash=%s",
         (un, hpw(pw)),
     ).fetchone()
     if not u:
@@ -157,7 +157,7 @@ def auth_login():
 @require_auth
 def auth_me():
     db = get_db()
-    u = db.execute("SELECT * FROM users WHERE id=?", (g.user_id,)).fetchone()
+    u = db.execute("SELECT * FROM users WHERE id=%s", (g.user_id,)).fetchone()
     if not u:
         return jsonify({"error": "用户不存在"}), 404
     r = dict(u)
@@ -178,7 +178,7 @@ def auth_update():
             v = d[k]
             if isinstance(v, (list, dict)):
                 v = json.dumps(v, ensure_ascii=False)
-            db.execute(f"UPDATE users SET {k}=? WHERE id=?", (v, g.user_id))
+            db.execute(f"UPDATE users SET {k}=%s WHERE id=%s", (v, g.user_id))
     db.commit()
     return jsonify({"ok": True})
 @app.route("/api/auth/preferences", methods=["PUT"])
@@ -191,7 +191,7 @@ def update_preferences():
         return jsonify({"error": "style_prefs must be a list"}), 400
     db = get_db()
     db.execute(
-        "UPDATE users SET style_prefs=? WHERE id=?",
+        "UPDATE users SET style_prefs=%s WHERE id=%s",
         (json.dumps(prefs, ensure_ascii=False), g.user_id),
     )
     db.commit()
@@ -223,13 +223,13 @@ def avatar_upload():
         fp.parent.mkdir(exist_ok=True)
         f.save(str(fp))
         resize_img(str(fp))
-        db.execute("DELETE FROM avatars WHERE user_id=? AND view=?", (g.user_id, view))
+        db.execute("DELETE FROM avatars WHERE user_id=%s AND view=%s", (g.user_id, view))
         db.execute(
-            "INSERT INTO avatars (id, user_id, view, image_path) VALUES (?,?,?,?)",
+            "INSERT INTO avatars (id, user_id, view, image_path) VALUES (%s,%s,%s,%s)",
             (aid, g.user_id, view, str(fp)),
         )
         if view == "front":
-            db.execute("UPDATE users SET avatar_url=? WHERE id=?", (str(fp), g.user_id))
+            db.execute("UPDATE users SET avatar_url=%s WHERE id=%s", (str(fp), g.user_id))
         uploaded.append(view)
     db.commit()
     missing = list({"front", "side", "back"} - set(uploaded))
@@ -240,7 +240,7 @@ def avatar_upload():
 def avatar_views():
     db = get_db()
     avs = db.execute(
-        "SELECT view, image_path, is_ai FROM avatars WHERE user_id=?", (g.user_id,)
+        "SELECT view, image_path, is_ai FROM avatars WHERE user_id=%s", (g.user_id,)
     ).fetchall()
     r = {}
     for a in avs:
@@ -342,7 +342,7 @@ def tryon_start():
 
     db = get_db()
     av = db.execute(
-        "SELECT image_path FROM avatars WHERE user_id=? AND view='front'",
+        "SELECT image_path FROM avatars WHERE user_id=%s AND view='front'",
         (g.user_id,),
     ).fetchone()
     if not av:
@@ -363,7 +363,7 @@ def tryon_start():
         "type": cat, "name": gf.filename.rsplit(".", 1)[0], "product_url": purl
     }], ensure_ascii=False)
     db.execute(
-        "INSERT INTO outfits (id, user_id, name, items) VALUES (?,?,?,?)",
+        "INSERT INTO outfits (id, user_id, name, items) VALUES (%s,%s,%s,%s)",
         (oid, g.user_id, f"试穿-{cat}", items),
     )
     db.commit()
@@ -374,8 +374,8 @@ def tryon_start():
     return jsonify({"session_id": sid, "outfit_id": oid, "status": "processing", "ai_mode": USE_AI})
 
 def _do_tryon(sid, person_p, garment_p, cat, oid):
-    db = sqlite3.connect(str(BASE_DIR / "data" / "tryon.db"))
-    db.row_factory = sqlite3.Row
+    from database import get_connection as _bg_get_conn
+    db = _bg_get_conn()
     try:
         if USE_AI:
             client = replicate.Client(api_token=os.getenv("REPLICATE_API_TOKEN"))
@@ -392,7 +392,7 @@ def _do_tryon(sid, person_p, garment_p, cat, oid):
         rp = RESULT_DIR / f"{sid}_result.png"
         with open(rp, "wb") as f:
             f.write(data)
-        db.execute("UPDATE outfits SET preview_path=?, is_public=1 WHERE id=?", (str(rp), oid))
+        db.execute("UPDATE outfits SET preview_path=%s, is_public=1 WHERE id=%s", (str(rp), oid))
         db.commit()
     except Exception as e:
         (RESULT_DIR / f"{sid}_error.txt").write_text(str(e), encoding="utf-8")
@@ -471,7 +471,7 @@ def _seed_recs():
     ]
     for t, desc, cat, tags, season in defaults:
         db.execute(
-            "INSERT INTO recommendations (id, title, description, category, tags, season) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO recommendations (id, title, description, category, tags, season) VALUES (%s,%s,%s,%s,%s,%s)",
             (gid(), t, desc, cat, json.dumps(tags, ensure_ascii=False), season),
         )
     db.commit()
@@ -485,7 +485,7 @@ def recs_list():
     cat = request.args.get("category", "")
 
     # Get user preferences for matching
-    user = db.execute("SELECT style_prefs FROM users WHERE id=?", (g.user_id,)).fetchone()
+    user = db.execute("SELECT style_prefs FROM users WHERE id=%s", (g.user_id,)).fetchone()
     prefs = json.loads(user["style_prefs"]) if user and user["style_prefs"] else []
 
     q = "SELECT * FROM recommendations"
@@ -567,7 +567,7 @@ def _seed_scenes():
         fp = SCENES_DIR / f"{cat}.png"
         img.save(fp, "PNG")
         db.execute(
-            "INSERT OR REPLACE INTO scenes (id, name, image_path, category) VALUES (?,?,?,?)",
+            "INSERT INTO scenes (id, name, image_path, category) VALUES (%s,%s,%s,%s) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, image_path=EXCLUDED.image_path, category=EXCLUDED.category",
             (gid(), name, str(fp), cat),
         )
     db.commit()
@@ -592,11 +592,11 @@ def scene_tryon():
     d = request.json
     sid = d.get("scene_id", "")
     db = get_db()
-    sc = db.execute("SELECT * FROM scenes WHERE id=?", (sid,)).fetchone()
+    sc = db.execute("SELECT * FROM scenes WHERE id=%s", (sid,)).fetchone()
     if not sc:
         return jsonify({"error": "场景不存在"}), 404
     av = db.execute(
-        "SELECT image_path FROM avatars WHERE user_id=? AND view='front'",
+        "SELECT image_path FROM avatars WHERE user_id=%s AND view='front'",
         (g.user_id,),
     ).fetchone()
     if not av:
@@ -628,7 +628,7 @@ def feed_list():
     rows = db.execute("""
         SELECT fp.*, u.nickname, u.avatar_url AS ua
         FROM feed_posts fp JOIN users u ON fp.user_id = u.id
-        ORDER BY fp.created_at DESC LIMIT ? OFFSET ?
+        ORDER BY fp.created_at DESC LIMIT %s OFFSET %s
     """, (pp, off)).fetchall()
     r = []
     for p in rows:
@@ -659,14 +659,14 @@ def feed_post():
             resize_img(str(fp))
             imp = str(fp)
     elif oid:
-        o = db.execute("SELECT preview_path FROM outfits WHERE id=? AND user_id=?", (oid, g.user_id)).fetchone()
+        o = db.execute("SELECT preview_path FROM outfits WHERE id=%s AND user_id=%s", (oid, g.user_id)).fetchone()
         if o and o["preview_path"]:
             imp = o["preview_path"]
     if not imp:
         return jsonify({"error": "请上传图片或选择已有试穿结果"}), 400
     pid = gid()
     db.execute(
-        "INSERT INTO feed_posts (id, user_id, outfit_id, caption, image_path) VALUES (?,?,?,?,?)",
+        "INSERT INTO feed_posts (id, user_id, outfit_id, caption, image_path) VALUES (%s,%s,%s,%s,%s)",
         (pid, g.user_id, oid or None, cap, imp),
     )
     db.commit()
@@ -676,15 +676,15 @@ def feed_post():
 @require_auth
 def feed_like(pid):
     db = get_db()
-    ex = db.execute("SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?", (pid, g.user_id)).fetchone()
+    ex = db.execute("SELECT 1 FROM post_likes WHERE post_id=%s AND user_id=%s", (pid, g.user_id)).fetchone()
     if ex:
-        db.execute("DELETE FROM post_likes WHERE post_id=? AND user_id=?", (pid, g.user_id))
-        db.execute("UPDATE feed_posts SET likes_count=MAX(0,likes_count-1) WHERE id=?", (pid,))
+        db.execute("DELETE FROM post_likes WHERE post_id=%s AND user_id=%s", (pid, g.user_id))
+        db.execute("UPDATE feed_posts SET likes_count=MAX(0,likes_count-1) WHERE id=%s", (pid,))
         db.commit()
         return jsonify({"liked": False})
     else:
-        db.execute("INSERT INTO post_likes (post_id, user_id) VALUES (?,?)", (pid, g.user_id))
-        db.execute("UPDATE feed_posts SET likes_count=likes_count+1 WHERE id=?", (pid,))
+        db.execute("INSERT INTO post_likes (post_id, user_id) VALUES (%s,%s)", (pid, g.user_id))
+        db.execute("UPDATE feed_posts SET likes_count=likes_count+1 WHERE id=%s", (pid,))
         db.commit()
         return jsonify({"liked": True})
 
@@ -715,7 +715,7 @@ def styling_create():
     rid = gid()
     db = get_db()
     db.execute(
-        "INSERT INTO styling_requests (id, requester_id, description, reward) VALUES (?,?,?,?)",
+        "INSERT INTO styling_requests (id, requester_id, description, reward) VALUES (%s,%s,%s,%s)",
         (rid, g.user_id, d.get("description", ""), d.get("reward", "")),
     )
     db.commit()
@@ -726,12 +726,12 @@ def styling_create():
 def styling_claim(rid):
     """Claim a styling request."""
     db = get_db()
-    req = db.execute("SELECT * FROM styling_requests WHERE id=? AND status='open'", (rid,)).fetchone()
+    req = db.execute("SELECT * FROM styling_requests WHERE id=%s AND status='open'", (rid,)).fetchone()
     if not req:
         return jsonify({"error": "请求不存在或已被认领"}), 404
     if req["requester_id"] == g.user_id:
         return jsonify({"error": "不能认领自己的请求"}), 400
-    db.execute("UPDATE styling_requests SET stylist_id=?, status='claimed' WHERE id=?", (g.user_id, rid))
+    db.execute("UPDATE styling_requests SET stylist_id=%s, status='claimed' WHERE id=%s", (g.user_id, rid))
     db.commit()
     return jsonify({"ok": True, "status": "claimed"})
 
@@ -741,7 +741,7 @@ def styling_complete(rid):
     """Complete a styling request by uploading the styled outfit image."""
     db = get_db()
     req = db.execute(
-        "SELECT * FROM styling_requests WHERE id=? AND stylist_id=? AND status='claimed'",
+        "SELECT * FROM styling_requests WHERE id=%s AND stylist_id=%s AND status='claimed'",
         (rid, g.user_id),
     ).fetchone()
     if not req:
@@ -763,11 +763,11 @@ def styling_complete(rid):
     oid = gid()
     items = json.dumps([{"type": "styling", "name": "帮搭作品", "stylist_id": g.user_id}], ensure_ascii=False)
     db.execute(
-        "INSERT INTO outfits (id, user_id, name, items, preview_path, is_public) VALUES (?,?,?,?,?,1)",
+        "INSERT INTO outfits (id, user_id, name, items, preview_path, is_public) VALUES (%s,%s,%s,%s,%s,1)",
         (oid, req["requester_id"], f"来自 {g.user_id} 的搭配", items, str(fp)),
     )
     db.execute(
-        "UPDATE styling_requests SET status='completed', outfit_id=? WHERE id=?",
+        "UPDATE styling_requests SET status='completed', outfit_id=%s WHERE id=%s",
         (oid, rid),
     )
     db.commit()
@@ -779,14 +779,14 @@ def styling_adopt(rid):
     """Adopt a completed styling suggestion."""
     db = get_db()
     req = db.execute(
-        "SELECT * FROM styling_requests WHERE id=? AND requester_id=? AND status='completed'",
+        "SELECT * FROM styling_requests WHERE id=%s AND requester_id=%s AND status='completed'",
         (rid, g.user_id),
     ).fetchone()
     if not req:
         return jsonify({"error": "请求不存在或未完成"}), 404
 
     reward = (request.json or {}).get("reward", "感谢你的搭配！")
-    db.execute("UPDATE styling_requests SET status='adopted', reward=? WHERE id=?", (reward, rid))
+    db.execute("UPDATE styling_requests SET status='adopted', reward=%s WHERE id=%s", (reward, rid))
     db.commit()
     return jsonify({"ok": True, "reward": reward})
 
@@ -798,7 +798,7 @@ def styling_my_claimed():
     rows = db.execute("""
         SELECT sr.*, u.nickname AS rn FROM styling_requests sr
         JOIN users u ON sr.requester_id = u.id
-        WHERE sr.stylist_id=? ORDER BY sr.created_at DESC
+        WHERE sr.stylist_id=%s ORDER BY sr.created_at DESC
     """, (g.user_id,)).fetchall()
     r = []
     for s in rows:
@@ -821,14 +821,14 @@ def share_gen():
     db = get_db()
     imp = ""
     if pid:
-        p = db.execute("SELECT image_path FROM feed_posts WHERE id=? AND user_id=?", (pid, g.user_id)).fetchone()
+        p = db.execute("SELECT image_path FROM feed_posts WHERE id=%s AND user_id=%s", (pid, g.user_id)).fetchone()
         if p: imp = p["image_path"]
     elif oid:
-        o = db.execute("SELECT preview_path FROM outfits WHERE id=? AND user_id=?", (oid, g.user_id)).fetchone()
+        o = db.execute("SELECT preview_path FROM outfits WHERE id=%s AND user_id=%s", (oid, g.user_id)).fetchone()
         if o: imp = o["preview_path"]
     if not imp or not Path(imp).exists():
         return jsonify({"error": "nothing to share"}), 404
-    u = db.execute("SELECT nickname FROM users WHERE id=?", (g.user_id,)).fetchone()
+    u = db.execute("SELECT nickname FROM users WHERE id=%s", (g.user_id,)).fetchone()
     nn = u["nickname"] if u else "用户"
     base = Image.open(imp).convert("RGB")
     cw = 600; ch = int(cw * base.height / base.width) + 80
@@ -869,7 +869,7 @@ def size_check():
     """Check if a garment fits based on user measurements."""
     d = request.json
     db = get_db()
-    user = db.execute("SELECT height, weight, bust, waist, hip FROM users WHERE id=?", (g.user_id,)).fetchone()
+    user = db.execute("SELECT height, weight, bust, waist, hip FROM users WHERE id=%s", (g.user_id,)).fetchone()
     if not user or not user["height"]:
         return jsonify({"has_data": False, "message": "请先在「形象」页面设置身材数据"})
 
@@ -911,7 +911,7 @@ def size_check():
 def outfits_list():
     db = get_db()
     rows = db.execute(
-        "SELECT * FROM outfits WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
+        "SELECT * FROM outfits WHERE user_id=%s ORDER BY created_at DESC LIMIT 50",
         (g.user_id,),
     ).fetchall()
     r = []
@@ -933,6 +933,7 @@ def index():
     return send_from_directory(app.static_folder, "index.html")
 
 if __name__ == "__main__":
+    import sys; sys.stdout.reconfigure(encoding="utf-8")
     print(f"\n  ✨ AI试衣间 v2.0 -> http://localhost:{PORT}")
     print(f"  🤖 AI模式: {'已启用' if USE_AI else '演示模式'}")
     print(f"  📱 功能: 形象生成 | 链接试穿 | 每日推荐 | 场景切换 | 时尚社区 | 分享")
